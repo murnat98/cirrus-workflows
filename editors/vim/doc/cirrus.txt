@@ -1,0 +1,115 @@
+*cirrus.txt*  Support for the Cirrus workflow language
+
+Cirrus is a small language that compiles to Google Cloud Workflows YAML.
+This plugin adds highlighting, indentation, comment settings and |:make| for
+files ending in `.cirrus`. The language itself is described in
+docs/reference.md in the Cirrus repository.
+
+1. Features                                     |cirrus-features|
+2. Options                                      |cirrus-options|
+3. Checking files with :make                    |cirrus-make|
+4. Highlight groups                             |cirrus-highlighting|
+
+==============================================================================
+1. Features                                     *cirrus-features* *ft-cirrus*
+
+Filetype      Files ending in `.cirrus` get 'filetype' "cirrus".
+
+Highlighting  Keywords, workflow and step names, calls, map keys, numbers,
+              strings with their escapes, template strings with `${...}`
+              holes highlighted as code, and comments. The words `workflow`,
+              `step`, `parallel`, `branch`, `retry` and `except` are
+              highlighted only where they act as keywords.
+
+Indenting     *cirrus-indent*
+              Blocks indent by 'shiftwidth'. After an open `(` or `[`
+              followed by text, lines line up with that text. A line after
+              one ending in an operator is a continuation and gets one more
+              'shiftwidth'. A line starting with `}`, `)` or `]` lines up with
+              the line that opened it. Lines inside multi-line strings and
+              comments keep their indentation.
+
+Comments      'commentstring' is "// %s", so Neovim's |gc| works.
+
+Folding       `:setlocal foldmethod=syntax` folds `{ }` blocks.
+
+==============================================================================
+2. Options                                      *cirrus-options*
+
+                                                *g:cirrus_recommended_style*
+g:cirrus_recommended_style      (default: 1)
+        When 1, Cirrus buffers use 4-space indentation: 'expandtab',
+        'shiftwidth' 4 and 'softtabstop' 4. Set it to 0 to keep your own
+        settings: >vim
+                let g:cirrus_recommended_style = 0
+<
+                                                *g:cirrus_executable*
+g:cirrus_executable             (default: "cirrus")
+        The compiler command that |:make| runs. Use this when the `cirrus`
+        command isn't on your PATH: >lua
+                vim.g.cirrus_executable = "python3 -m cirrus"
+<
+Set both before a Cirrus file is opened.
+
+==============================================================================
+3. Checking files with :make                    *cirrus-make*
+
+The filetype plugin selects the "cirrus" |compiler|, so |:make| runs
+`cirrus check` on the current file. Errors and warnings go to the |quickfix|
+list with their line and column: open it with |:copen| and move with |]q| and
+|[q|. Arguments to :make are passed on, so `:make --strict` turns warnings
+into a failing check.
+
+To check every time you save, in Neovim: >lua
+        vim.api.nvim_create_autocmd("BufWritePost", {
+          pattern = "*.cirrus",
+          callback = function()
+            local win = vim.api.nvim_get_current_win()
+            vim.cmd("silent make!")
+            vim.cmd("cwindow")
+            vim.api.nvim_set_current_win(win)
+          end,
+        })
+<
+Note that :make takes `|` as part of its arguments, so write `silent make`
+and `cwindow` as separate commands.
+==============================================================================
+4. Highlight groups                             *cirrus-highlighting*
+
+Each group links to a standard group, so any colorscheme applies. To change
+one, link it elsewhere, for example: >vim
+        highlight link cirrusKey Special
+<
+Group                   Default link    Highlights ~
+cirrusDefine            Keyword         `workflow`
+cirrusWorkflowName      Function        the name after `workflow`
+cirrusStepKeyword       Keyword         `step`
+cirrusBranchKeyword     Keyword         `branch`
+cirrusLabel             Label           step names and `goto` targets
+cirrusConditional       Conditional     `if` `else`
+cirrusRepeat            Repeat          `for` `while`
+cirrusParallel          Repeat          `parallel`
+cirrusStatement         Statement       `return` `raise` `break` `continue`
+cirrusGoto              Statement       `goto`
+cirrusException         Exception       `try`
+cirrusRetry             Exception       `retry`
+cirrusExcept            Exception       `except`
+cirrusWordOperator      Operator        `and` `or` `not` `in`
+cirrusOperator          Operator        `+` `-` `~/` `==` `..` and the others
+cirrusFunctionCall      Function        `len(x)` `http.get(url)`
+cirrusBuiltinValue      Constant        `http.default_retry` and similar
+cirrusKey               Identifier      `name:` in maps and arguments
+cirrusBoolean           Boolean         `true` `false`
+cirrusNull              Constant        `null`
+cirrusNumber            Number          `42`
+cirrusFloat             Float           `2.5e3`
+cirrusString            String          quoted strings
+cirrusTemplate          String          template strings
+cirrusEscape            SpecialChar     `\n` `\u00e9`
+cirrusEscapeError       Error           invalid escapes
+cirrusInterpDelim       Special         `${` `}` in templates
+cirrusComment           Comment         `//` and `#` comments
+cirrusBlockComment      Comment         `/* */` comments
+cirrusTodo              Todo            `TODO` `FIXME` `XXX` `NOTE`
+
+ vim:tw=78:ts=8:noet:ft=help:norl:

@@ -101,6 +101,11 @@ error: unknown step 'chek_quota'
 See [`examples/`](examples) for complete programs next to their compiled YAML. [`examples/tour.cirrus`](examples/tour.cirrus)
 uses every feature in one file.
 
+**Documentation:** this README is a guide. [`docs/reference.md`](docs/reference.md) is the complete language
+reference: every rule, how each construct compiles, all diagnostics, the CLI and the Python API.
+
+**Editor support:** [`editors/vim`](editors/vim) adds highlighting, indentation and `:make` to Neovim and Vim.
+
 ---
 
 ## Language guide
@@ -152,7 +157,7 @@ Operators are listed from lowest to highest precedence:
 | `not a`, `!a` | `not(a)` | |
 | `== != < <= > >=` | same | comparisons can't be chained |
 | `x in list_or_map`, `x not in y` | `in`, `not(x in y)` | |
-| `+ -` | same | `+` also concatenates strings and lists |
+| `+ -` | same | `+` also joins strings |
 | `* / %` | same | |
 | `a ~/ b` | `a // b` | integer division (`//` starts a comment in Cirrus) |
 | `-a` | same | |
@@ -352,7 +357,7 @@ It reports these as **errors**:
 
 - unknown `goto` targets, with a "did you mean" suggestion
 - jumps that Workflows wouldn't allow
-- duplicate step names
+- duplicate step names, and the step names `end`, `break` and `continue`, which Workflows reserves for `next`
 - `break`/`continue` outside a loop
 - missing, unknown or extra arguments to subworkflows
 - `main` with more than one parameter
@@ -418,11 +423,18 @@ The compiler is about 2,300 lines of dependency-free Python in [`cirrus/`](cirru
 - `yaml_emit.py` writes the YAML.
 - `cli.py` is the command-line tool.
 
-After changing the compiler, regenerate the example outputs:
+After changing the compiler, regenerate the example outputs and the YAML shown in the reference:
 
 ```bash
 for f in examples/*.cirrus; do python -m cirrus build "$f" -o "${f%.cirrus}.yaml"; done
 ```
+
+```bash
+python tests/test_docs.py --update
+```
+
+`tests/test_docs.py` compiles every example in the reference. `tests/test_editor_vim.py` tests the Vim and Neovim
+support and runs when `nvim` or `vim` is installed.
 
 License: Apache-2.0. The test fixtures in `tests/official` and `tests/schema` are Google's, under Apache-2.0
 (see `tests/official/NOTICE.md`).
