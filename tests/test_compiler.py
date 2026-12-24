@@ -158,6 +158,7 @@ def test_subworkflow_call_maps_positional_args():
     ("workflow main() { f(1, a: 2) }\nworkflow f(a) { return a }", "given more than once"),
     ("r = googleapis.x.y(1)", "needs named arguments"),
     ("len([1])", "is not used"),
+    ("f(1)(2)", "only named functions can be called"),
     ("f(a: 1, 2)", "positional arguments must come before"),
 ])
 def test_call_errors(src, msg):
@@ -388,6 +389,9 @@ def test_named_steps_are_not_merged_with_neighbours():
     ("step a { x = 1 }\nstep a { x = 2 }", "used more than once"),
     ("if true { step inner { x = 1 } }\ngoto inner", "nested inside another block"),
     ("step top { x = 1 }\nfor v in [1] { goto top }", "from inside a for loop"),
+    ("step end { x = 1 }\ngoto end", "'end' can't be used as a step name"),
+    ("while true { step break { x = 1 } }", "'break' can't be used as a step name"),
+    ("parallel { branch continue { x = 1 } branch { y = 1 } }", "'continue' can't be used as a step name"),
 ])
 def test_jump_errors(src, msg):
     assert msg in err_text(src)

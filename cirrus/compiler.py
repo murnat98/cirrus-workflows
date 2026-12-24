@@ -46,6 +46,8 @@ GLOBAL_FUNCTIONS = {"default", "double", "int", "keys", "len", "string", "type",
 # Names Workflows treats specially inside expressions; never emit them as `a.name`.
 WF_RESERVED = {"and", "or", "not", "in", "true", "false", "null"}
 CONTEXTUAL_KEYWORDS = {"workflow", "step", "parallel", "branch", "retry", "except"}
+# `next:` targets with a built-in meaning; a step with one of these names couldn't be jumped to.
+RESERVED_STEP_NAMES = {"end": "ends the workflow", "break": "leaves a loop", "continue": "starts a loop's next iteration"}
 
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -389,6 +391,9 @@ class WorkflowCompiler:
         labels: Dict[str, Pos] = {}
 
         def add(name, pos):
+            if name in RESERVED_STEP_NAMES:
+                raise CirrusError(f"'{name}' can't be used as a step name", pos,
+                                  hint=f"in Workflows `next: {name}` {RESERVED_STEP_NAMES[name]}; choose another name")
             if name in labels:
                 raise CirrusError(f"step name '{name}' is used more than once in workflow '{self.wf.name}'",
                                   pos, hint=f"it was first used on line {labels[name].line}")
@@ -596,6 +601,8 @@ class WorkflowCompiler:
 
     def c_ExprStmt(self, s: ExprStmt, ctx: Ctx) -> List[Step]:
         e = s.expr
+        if callee_name(e.func) is None:
+            raise CirrusError("only named functions can be called", s.pos)
         if not self.is_step_call(e):
             name = callee_name(e.func) or "this function"
             raise CirrusError(f"the result of '{name}(...)' is not used", s.pos,
