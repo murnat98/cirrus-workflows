@@ -1,0 +1,129 @@
+// Trip-planning agent, translated from Python pseudocode.
+//
+// Build and deploy:
+//   cirrus build trip_agent.cirrus -o trip_agent.yaml
+//   gcloud workflows deploy trip-agent --source=trip_agent.yaml \
+//       --set-env-vars=STEPS_URL=https://steps-xxxx.a.run.app
+//
+// Assumptions (each lives in one place below, easy to change):
+//  - every STEP is an HTTP endpoint: POST $STEPS_URL/<step_name> with the
+//    arguments as a JSON body; it answers with the result as JSON
+//  - RequestType values arrive as the strings "OFF_TOPIC" and "QUESTION"
+
+// ---------------- WORKFLOWS ----------------
+
+// agent(prompt): the entry point. The execution argument is the Prompt.
+workflow main(prompt) {
+    prompt.history = default(map.get(prompt, "history"), [])
+    prompt.plan = default(map.get(prompt, "plan"), [])
+    prompt.attempt = default(map.get(prompt, "attempt"), 0)
+    prompt.history = list.concat(prompt.history, {message: prompt.prompt, role: "user"})
+
+    // Ask clarifying questions until there are none (at most 4 rounds).
+    // The pseudocode recurses here; a loop does the same job.
+    while true {
+        if prompt.attempt > 3 {
+            return
+        }
+        questions = clarify_questions(prompt)
+        if len(questions.questions) == 0 {
+            break
+        }
+        prompt.history = list.concat(prompt.history, {
+            message: `${questions.agent_response}\n\nQuestions: ${json.encode_to_string(questions.questions)}`,
+            role: "agent",
+        })
+        answer = ask_user(prompt.user_id, questions)
+        prompt.history = list.concat(prompt.history, {message: answer, role: "user"})
+        prompt.attempt += 1
+    }
+
+    if questions.request_type == "OFF_TOPIC" {
+        prompt.history = list.concat(prompt.history, {message: questions.agent_response, role: "agent"})
+        return questions.agent_response
+    }
+    if questions.request_type == "QUESTION" {
+        return answer_questions(prompt)
+    }
+
+    interests = generate_interests(prompt)
+    plans = draft_plan(prompt, interests)
+
+    // Find an activity for every plan item, all items at the same time.
+    // Parallel iterations finish in any order, so results are stored by the
+    // plan's index instead of appended.
+    found = {}
+    parallel for i, plan in plans {
+        tries = 0
+        while tries < 2 {
+            search_prompt = generate_search_prompt(plan)
+            candidates = search_inner_db(search_prompt)
+            if len(candidates) > 0 {
+                chosen = choose_activities(candidates)
+                if chosen != null {
+                    found[string(i)] = chosen
+                    break
+                }
+            }
+            // Nothing suitable in our database yet: scrape the web, then search again.
+            queries = generate_google_search_prompts(plan)
+            for query in queries {
+                pages = find_pages(query)
+                for page in pages {
+                    scrape(page)
+                }
+            }
+            tries += 1
+        }
+    }
+
+    // One entry per plan, in plan order; null where no activity was found.
+    activities = []
+    for i, plan in plans {
+        activities = list.concat(activities, map.get(found, string(i)))
+    }
+    return activities
+}
+
+// Scrape one page into the inner database.
+// To run scraping as its own deployed workflow instead, replace the body with:
+//   googleapis.workflowexecutions.v1.projects.locations.workflows.executions.run(
+//       workflow_id: "scrape", argument: page)
+workflow scrape(page) {
+    call_step("scrape", {page: page})
+}
+
+// ---------------- INFRA ----------------
+
+// Show the questions to the user and wait up to 24 hours for the answer.
+// The `ask_user` endpoint delivers the questions, and later POSTs the user's
+// reply to callback_url as {"message": "..."}.
+workflow ask_user(user_id, questions) {
+    callback = events.create_callback_endpoint("POST")
+    call_step("ask_user", {user_id: user_id, questions: questions, callback_url: callback.url})
+    reply = events.await_callback(callback, timeout: 86400)
+    return reply.http_request.body.message
+}
+
+// ---------------- STEPS ----------------
+
+workflow clarify_questions(prompt) { return call_step("clarify_questions", {prompt: prompt}) }
+workflow generate_interests(prompt) { return call_step("generate_interests", {prompt: prompt}) }
+workflow draft_plan(prompt, interests) { return call_step("draft_plan", {prompt: prompt, interests: interests}) }
+workflow generate_search_prompt(plan) { return call_step("generate_search_prompt", {plan: plan}) }
+workflow search_inner_db(search_prompt) { return call_step("search_inner_db", {search_prompt: search_prompt}) }
+workflow choose_activities(activities) { return call_step("choose_activities", {activities: activities}) }
+workflow generate_google_search_prompts(plan) { return call_step("generate_google_search_prompts", {plan: plan}) }
+workflow find_pages(prompt) { return call_step("find_pages", {prompt: prompt}) }
+workflow answer_questions(prompt) { return call_step("answer_questions", {prompt: prompt}) }
+
+// Run one step: POST its arguments to $STEPS_URL/<name> and return the JSON
+// result. Transient failures (429, 502, 503, 504, connection errors) are retried.
+workflow call_step(name, args) {
+    base = sys.get_env("STEPS_URL")
+    try {
+        resp = http.post(base + "/" + name, body: args,
+                         auth: {type: "OIDC", audience: base}, timeout: 300)
+    } retry http.default_retry
+    return resp.body
+}
