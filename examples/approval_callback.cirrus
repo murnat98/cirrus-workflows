@@ -1,0 +1,27 @@
+// Human-in-the-loop approval: create a callback URL, send it to an approver,
+// and wait up to 24 hours for them to approve or reject.
+
+workflow main(args) {
+    callback = events.create_callback_endpoint("POST")
+    sys.log("Approve or reject at: " + callback.url, severity: "NOTICE")
+
+    http.post(args.notify_url, body: {
+        text: `Please review request ${args.request_id}`,
+        callback_url: callback.url,
+    }, auth: {type: "OIDC"})
+
+    try {
+        response = events.await_callback(callback, timeout: 86400)
+    } except e {
+        if "TimeoutError" in e.tags {
+            return {request: args.request_id, decision: "expired"}
+        }
+        raise e
+    }
+
+    decision = response.http_request.body.decision
+    if decision not in ["approve", "reject"] {
+        raise {code: 400, message: "unexpected decision: " + decision}
+    }
+    return {request: args.request_id, decision: decision}
+}

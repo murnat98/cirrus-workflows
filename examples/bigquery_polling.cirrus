@@ -1,0 +1,36 @@
+// Start a BigQuery query job without waiting, poll it until it finishes
+// (giving up after 10 minutes), then return the first column of each row.
+
+workflow main(args) {
+    project = sys.get_env("GOOGLE_CLOUD_PROJECT_ID")
+    job = googleapis.bigquery.v2.jobs.insert(
+        projectId: project,
+        body: {configuration: {query: {query: args.sql, useLegacySql: false}}},
+        connector_params: {skip_polling: true},
+    )
+    job_id = job.jobReference.jobId
+
+    deadline = sys.now() + 600
+    while true {
+        status = googleapis.bigquery.v2.jobs.get(projectId: project, jobId: job_id)
+        if status.status.state == "DONE" {
+            break
+        }
+        if sys.now() > deadline {
+            raise {code: 504, message: "BigQuery job " + job_id + " did not finish in time"}
+        }
+        sys.log(`job ${job_id} is ${status.status.state}, waiting...`)
+        sys.sleep(10)
+    }
+
+    if "errorResult" in status.status {
+        raise status.status.errorResult
+    }
+
+    results = googleapis.bigquery.v2.jobs.getQueryResults(projectId: project, jobId: job_id, maxResults: 100)
+    values = []
+    for row in default(map.get(results, "rows"), []) {
+        values = list.concat(values, row.f[0].v)
+    }
+    return values
+}

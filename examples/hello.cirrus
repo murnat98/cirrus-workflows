@@ -1,0 +1,7 @@
+// The smallest useful workflow: read the execution argument, return a greeting.
+//   gcloud workflows run hello --data='{"name": "Ada"}'
+
+workflow main(args) {
+    name = default(map.get(args, "name"), "world")
+    return `Hello, ${name}!`
+}

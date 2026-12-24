@@ -1,0 +1,30 @@
+// Fetch a user's profile, orders and recommendations at the same time, then
+// load every order's details concurrently (at most 5 requests in flight).
+
+workflow main(args) {
+    base = "https://api.example.com"
+    profile = null
+    orders = []
+    recommendations = []
+
+    // Each branch writes a variable assigned above, so the compiler lists
+    // it under `shared:` for you.
+    parallel {
+        branch get_profile {
+            profile = http.get(base + "/users/" + args.user_id).body
+        }
+        branch get_orders {
+            orders = http.get(base + "/users/" + args.user_id + "/orders").body
+        }
+        branch get_recommendations {
+            recommendations = http.get(base + "/recommendations", query: {user: args.user_id}).body
+        }
+    }
+
+    details = {}
+    parallel(concurrency_limit: 5, exception_policy: "continueAll") for order in orders {
+        details[order.id] = http.get(base + "/orders/" + order.id).body
+    }
+
+    return {profile: profile, orders: details, recommendations: recommendations}
+}

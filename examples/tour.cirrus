@@ -1,0 +1,103 @@
+// A tour of Cirrus: every language feature in one file.
+// Compare with tour.yaml to see what each line compiles to.
+
+workflow main(args) {
+    // --- values ------------------------------------------------------------
+    count = 3                                   // int
+    ratio = 0.5                                 // double
+    name = "Ada"                                // string ('single quotes' work too)
+    enabled = true                              // bool
+    nothing = null
+    tags = ["a", "b", "skip"]                   // list
+    person = {name: name, "e-mail": "ada@example.com", age: 36}   // map
+    key = "nickname"
+    extra = {[key]: "Countess"}                 // computed key
+    sql = """
+        SELECT name
+        FROM users
+    """                                         // multi-line string
+
+    // --- expressions -------------------------------------------------------
+    greeting = `Hello, ${name}! You have ${string(count)} messages.`   // template string
+    half = count ~/ 2                           // integer division (Workflows `//`)
+    ok = enabled && count > 0 || !(name in tags)
+    email = person["e-mail"]
+    first = tags[0]
+    total = len(tags) + count * 2
+
+    // --- updating values ---------------------------------------------------
+    count += 1
+    person.age = 37
+    person["city"] = "London"
+    tags[1] = "c"
+
+    // --- calls -------------------------------------------------------------
+    sys.log(greeting)                                   // positional argument
+    sys.log(data: person, severity: "DEBUG")            // named arguments
+    resp = http.get("https://example.com/api", query: {q: name}, auth: {type: "OIDC"})
+    status = http.get("https://example.com/health").code   // a call inside an expression
+    sum = add(count, 10)                                // subworkflow call
+    both = add(1, b: 2) + add(3)                        // ...also inside expressions
+
+    // --- conditions --------------------------------------------------------
+    if count > 10 {
+        size = "large"
+    } else if count > 5 {
+        size = "medium"
+    } else {
+        size = "small"
+    }
+
+    // --- loops -------------------------------------------------------------
+    for tag in tags {
+        if tag == "skip" { continue }
+        sys.log(tag)
+    }
+    for i, tag in tags { sys.log(string(i) + ": " + tag) }
+    for n in 1..count { total += n }            // inclusive range
+    for k in keys(person) { sys.log(k) }
+
+    attempts = 0
+    while attempts < 5 {
+        attempts += 1
+        if attempts == 3 { break }
+    }
+
+    // --- parallel ----------------------------------------------------------
+    left = 0
+    right = 0
+    parallel {
+        branch compute_left { left = add(1, 2) }    // left and right become `shared`
+        branch compute_right { right = add(3, 4) }
+    }
+    parallel(concurrency_limit: 2) for tag in tags {
+        sys.log("processing " + tag)
+    }
+
+    // --- errors ------------------------------------------------------------
+    try {
+        flaky = http.get("https://example.com/flaky")
+    } retry(predicate: http.default_retry_predicate, max_retries: 3,
+            backoff: {initial_delay: 1, max_delay: 10, multiplier: 2})
+    except e {
+        sys.log("giving up: " + e.message, severity: "WARNING")
+    }
+
+    // --- named steps and jumps ---------------------------------------------
+    step check_quota {
+        quota = http.get("https://example.com/quota").body
+        if quota.remaining == 0 {
+            sys.sleep(60)
+            goto check_quota
+        }
+    }
+
+    if not enabled { return }                   // stop here (next: end)
+    if total < 0 { raise {code: 400, message: "negative total"} }
+    return {greeting: greeting, size: size, total: total, left: left, right: right}
+}
+
+// A subworkflow; `b` has a default value.
+workflow add(a, b = 0) {
+    return a + b
+}

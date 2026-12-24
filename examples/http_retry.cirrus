@@ -1,0 +1,38 @@
+// Call HTTP APIs with retries and error handling, using a custom retry
+// predicate that treats rate limiting (HTTP 429) as retryable.
+
+workflow main(args) {
+    order = get_json("https://api.example.com/orders/" + args.order_id)
+    if order.status == "shipped" {
+        return {order: order.id, status: "already shipped"}
+    }
+
+    try {
+        resp = http.post("https://api.example.com/shipments",
+                         body: {order_id: order.id, items: order.items},
+                         auth: {type: "OIDC"},
+                         timeout: 60)
+    } retry(predicate: is_transient, max_retries: 8,
+            backoff: {initial_delay: 1, max_delay: 30, multiplier: 2})
+    except e {
+        sys.log(`shipment for ${order.id} failed: ${e.message}`, severity: "ERROR")
+        raise {code: 502, message: "could not create shipment", cause: e}
+    }
+    return resp.body
+}
+
+// GET a URL and return its body, retrying with Google's default policy.
+workflow get_json(url) {
+    try {
+        resp = http.get(url, auth: {type: "OIDC"})
+    } retry http.default_retry
+    return resp.body
+}
+
+// Retry connection problems, timeouts and HTTP 429/502/503/504.
+workflow is_transient(e) {
+    if "ConnectionError" in e.tags or "TimeoutError" in e.tags {
+        return true
+    }
+    return "HttpError" in e.tags and e.code in [429, 502, 503, 504]
+}
