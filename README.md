@@ -128,6 +128,9 @@ workflow greet(name, greeting = "Hello") {   // parameters can have constant def
 For small scripts you can skip `workflow main`: statements at the top level of the file become `main`, and the
 execution argument is available as `args`.
 
+To reuse code without making a subworkflow, write a *function* with `fn`. The compiler copies it into every call
+(see [Functions](#functions)).
+
 Statements end at the end of a line. Use `;` to put several on one line. A line continues if it ends with an
 operator, or if a `(`, `[` or `{` is still open. Comments are `// ...`, `# ...` and `/* ... */`.
 
@@ -196,7 +199,8 @@ job = googleapis.bigquery.v2.jobs.insert(projectId: project, body: {...})
 parts = text.split(source: csv, separator: ",")     // named args: a call step
 ```
 
-Positional arguments work for subworkflows (matched against their parameters) and for the common built-ins:
+Positional arguments work for workflows and functions (matched against their parameters) and for the common
+built-ins:
 
 | Function | Positional parameters |
 |---|---|
@@ -217,6 +221,43 @@ return helper(1) + helper(2)          // two call steps, then return
 
 The one exception is the right side of `and`/`or`. Moving the call out of the expression would make it run
 every time, so the compiler reports an error there and asks you to call it in a separate statement first.
+
+### Functions
+
+A `workflow` becomes a subworkflow in the YAML, called with a `call` step. A `fn` doesn't: the compiler copies it
+into every place that calls it, so you can move repeated code into functions without adding subworkflows.
+
+```js
+fn full_name(user) {
+    return user.first + " " + user.last
+}
+
+fn call_step(name, body) {
+    base = sys.get_env("STEPS_URL")
+    try {
+        resp = http.post(base + "/" + name, body: body, auth: {type: "OIDC", audience: base})
+    } retry http.default_retry
+    return resp.body
+}
+
+workflow main(args) {
+    plan = call_step("plan", {prompt: args.prompt})   // the body of call_step is copied here...
+    call_step("notify", {plan: plan})                 // ...and here
+    return full_name(args.user)                       // becomes ${args.user.first + " " + args.user.last}
+}
+```
+
+- A function whose body is just `return EXPRESSION` becomes that expression.
+- Any other function's steps are copied in, with `return` assigning the caller's variable directly. Arguments that
+  are constants or variables are used as they are, and string literals are joined, so the first copy above posts
+  to `${base + "/plan"}`. Other arguments are evaluated once, before the body.
+- Functions behave exactly like workflows: their variables are their own, renamed in the copy only when a name
+  is taken, and `return` works anywhere in them.
+- The compiler makes a function a subworkflow when copying can't work: when it calls itself, is passed by name
+  (`retry(predicate: is_transient)`), returns from inside a `for` or `parallel`, or when the copies would make the
+  definition bigger than the 128 KB that Workflows accepts.
+
+The [reference](docs/reference.md#34-functions) has the details.
 
 ### Conditions
 
@@ -359,7 +400,7 @@ It reports these as **errors**:
 - jumps that Workflows wouldn't allow
 - duplicate step names, and the step names `end`, `break` and `continue`, which Workflows reserves for `next`
 - `break`/`continue` outside a loop
-- missing, unknown or extra arguments to subworkflows
+- missing, unknown or extra arguments to workflows and functions
 - `main` with more than one parameter
 - parallel steps with fewer than 2 or more than 10 branches
 - invalid `retry` and `parallel` options
@@ -375,7 +416,8 @@ It reports these as **warnings**:
 ## Generated code
 
 - Step names are `<kind>_<line>`, such as `assign_12`, `http_get_15`, `if_20` or `for_31`, unless you name a
-  step with `step name { }`.
+  step with `step name { }`. Steps copied from a function are named after the function's lines, with `_2`, `_3`
+  for further copies.
 - The compiler introduces a few variables of its own, all starting with `_`: `_tmpN` holds results of moved
   calls, `_breakN` is the exit flag of a `while` loop that uses `break`, and `_noop` fills empty blocks, since
   Workflows doesn't allow empty step lists.

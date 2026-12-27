@@ -39,6 +39,11 @@ workflow main(args) {
     sum = add(count, 10)                                // subworkflow call
     both = add(1, b: 2) + add(3)                        // ...also inside expressions
 
+    // --- functions ---------------------------------------------------------
+    label = describe(person)                    // becomes the function's expression
+    profile = fetch_json("/profile")            // the function's steps are copied here...
+    fetch_json("/ping")                         // ...and here, ignoring the result
+
     // --- conditions --------------------------------------------------------
     if count > 10 {
         size = "large"
@@ -100,4 +105,18 @@ workflow main(args) {
 // A subworkflow; `b` has a default value.
 workflow add(a, b = 0) {
     return a + b
+}
+
+// Functions aren't subworkflows: the compiler copies them into every call.
+fn describe(p) {
+    return p.name + " (" + string(p.age) + ")"
+}
+
+fn fetch_json(path) {
+    reply = http.get("https://example.com" + path)
+    if reply.code != 200 {
+        return null                             // jumps past the rest of the copy
+    }
+    sys.log("fetched " + path)
+    return reply.body
 }

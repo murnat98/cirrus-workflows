@@ -32,7 +32,7 @@ def test_syntax_covers_every_keyword():
 
 def test_syntax_covers_every_contextual_keyword():
     for word in CONTEXTUAL_KEYWORDS:
-        assert re.search(r"syn match cirrus\w+ /.*\\<" + word + r"\\>", SYNTAX), word
+        assert re.search(r"syn match cirrus\w+ /.*\\<(\\%\()?[\w\\|]*\b" + word + r"\b", SYNTAX), word
 
 
 # -- headless editor ------------------------------------------------------------
@@ -83,6 +83,9 @@ HIGHLIGHT_CASES = [
     # (line, text, expected group of the text's first character)
     ('workflow main(args) {', 'workflow', 'cirrusDefine'),
     ('workflow main(args) {', 'main', 'cirrusWorkflowName'),
+    ('fn full_name(user) {', 'fn', 'cirrusDefine'),
+    ('fn full_name(user) {', 'full_name', 'cirrusWorkflowName'),
+    ('    fn = 1', 'fn', ''),
     ('    step = 1; retry = 3', 'step', ''),
     ('    step = 1; retry = 3', 'retry', ''),
     ('    s = "a\\tb\\q" + `x ${n} \\${y}`', '"a', 'cirrusString'),

@@ -74,95 +74,129 @@ main:
     - assign_40:
         assign:
           - both: ${_tmp2 + _tmp3}
-    - if_43:
+          - label: ${person.name + " (" + string(person.age) + ")"}
+    - http_get_116:
+        call: http.get
+        args:
+          url: "https://example.com/profile"
+        result: reply
+    - if_117:
+        switch:
+          - condition: ${reply.code != 200}
+            steps:
+              - assign_118:
+                  assign:
+                    - profile: null
+                  next: http_get_116_2
+    - log_120:
+        call: sys.log
+        args:
+          data: "fetched /profile"
+    - assign_121:
+        assign:
+          - profile: ${reply.body}
+    - http_get_116_2:
+        call: http.get
+        args:
+          url: "https://example.com/ping"
+        result: reply
+    - if_117_2:
+        switch:
+          - condition: ${reply.code != 200}
+            next: if_48
+    - log_120_2:
+        call: sys.log
+        args:
+          data: "fetched /ping"
+    - if_48:
         switch:
           - condition: ${count > 10}
             steps:
-              - assign_44:
+              - assign_49:
                   assign:
                     - size: "large"
           - condition: ${count > 5}
             steps:
-              - assign_46:
+              - assign_51:
                   assign:
                     - size: "medium"
           - condition: true
             steps:
-              - assign_48:
+              - assign_53:
                   assign:
                     - size: "small"
-    - for_52:
+    - for_57:
         for:
           value: tag
           in: ${tags}
           steps:
-            - if_53:
+            - if_58:
                 switch:
                   - condition: ${tag == "skip"}
                     next: continue
-            - log_54:
+            - log_59:
                 call: sys.log
                 args:
                   data: ${tag}
-    - for_56:
+    - for_61:
         for:
           value: tag
           index: i
           in: ${tags}
           steps:
-            - log_56:
+            - log_61:
                 call: sys.log
                 args:
                   data: '${string(i) + ": " + tag}'
-    - for_57:
+    - for_62:
         for:
           value: "n"
           range: ${[1, count]}
           steps:
-            - assign_57:
+            - assign_62:
                 assign:
                   - total: ${total + n}
-    - for_58:
+    - for_63:
         for:
           value: k
           in: ${keys(person)}
           steps:
-            - log_58:
+            - log_63:
                 call: sys.log
                 args:
                   data: ${k}
-    - assign_60:
+    - assign_65:
         assign:
           - attempts: 0
           - _break4: false
-    - while_61:
+    - while_66:
         switch:
           - condition: ${not(_break4) and (attempts < 5)}
             steps:
-              - assign_62:
+              - assign_67:
                   assign:
                     - attempts: ${attempts + 1}
-              - if_63:
+              - if_68:
                   switch:
                     - condition: ${attempts == 3}
                       steps:
-                        - break_63:
+                        - break_68:
                             assign:
                               - _break4: true
-                            next: while_61
-              - loop_61:
-                  next: while_61
-    - assign_67:
+                            next: while_66
+              - loop_66:
+                  next: while_66
+    - assign_72:
         assign:
           - left: 0
           - right: 0
-    - parallel_69:
+    - parallel_74:
         parallel:
           shared: [left, right]
           branches:
             - compute_left:
                 steps:
-                  - call_add_70:
+                  - call_add_75:
                       call: add
                       args:
                         a: 1
@@ -170,24 +204,24 @@ main:
                       result: left
             - compute_right:
                 steps:
-                  - call_add_71:
+                  - call_add_76:
                       call: add
                       args:
                         a: 3
                         b: 4
                       result: right
-    - parallel_for_73:
+    - parallel_for_78:
         parallel:
           concurrency_limit: 2
           for:
             value: tag
             in: ${tags}
             steps:
-              - log_74:
+              - log_79:
                   call: sys.log
                   args:
                     data: ${"processing " + tag}
-    - try_78:
+    - try_83:
         try:
           call: http.get
           args:
@@ -203,41 +237,41 @@ main:
         except:
           as: e
           steps:
-            - log_83:
+            - log_88:
                 call: sys.log
                 args:
                   data: '${"giving up: " + e.message}'
                   severity: "WARNING"
     - check_quota:
         steps:
-          - http_get_88:
+          - http_get_93:
               call: http.get
               args:
                 url: "https://example.com/quota"
               result: _tmp5
-          - assign_88:
+          - assign_93:
               assign:
                 - quota: ${_tmp5.body}
-          - if_89:
+          - if_94:
               switch:
                 - condition: ${quota.remaining == 0}
                   steps:
-                    - sleep_90:
+                    - sleep_95:
                         call: sys.sleep
                         args:
                           seconds: 60
                         next: check_quota
-    - if_95:
+    - if_100:
         switch:
           - condition: ${not(enabled)}
             next: end
-    - if_96:
+    - if_101:
         switch:
           - condition: ${total < 0}
             raise:
               code: 400
               message: "negative total"
-    - return_97:
+    - return_102:
         return:
           greeting: ${greeting}
           size: ${size}
@@ -250,5 +284,5 @@ add:
     - a
     - b: 0
   steps:
-    - return_102:
+    - return_107:
         return: ${a + b}

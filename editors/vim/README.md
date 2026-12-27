@@ -37,11 +37,11 @@ parser for Cirrus.
 
 ## What you get
 
-- **Highlighting** of keywords, workflow names, step names (after `step`, `branch` and `goto`), function and
+- **Highlighting** of keywords, workflow and function names, step names (after `step`, `branch` and `goto`), function and
   connector calls (`googleapis.bigquery.v2.jobs.insert(...)`), map keys and named arguments, numbers, strings,
   escape sequences, and comments with `TODO`/`FIXME`. Invalid escapes such as `"\q"` show as errors. Inside
   template strings, the `${...}` holes are highlighted as code. Words that are keywords only in some positions
-  (`workflow`, `step`, `parallel`, `branch`, `retry`, `except`) are highlighted only there, so `step = 1` stays an
+  (`workflow`, `fn`, `step`, `parallel`, `branch`, `retry`, `except`) are highlighted only there, so `step = 1` stays an
   ordinary variable.
 - **Indentation** in the style of the examples: `{ }` blocks indent by 4, arguments after an open `(` line up,
   and a line after a trailing operator (`+`, `and`, `=`) is indented as a continuation. Typing `}` at the start of a
@@ -87,8 +87,8 @@ vim.api.nvim_set_hl(0, "cirrusLabel", { link = "Special" })
 
 | Group | Default link | Highlights |
 |---|---|---|
-| `cirrusDefine` | `Keyword` | `workflow` |
-| `cirrusWorkflowName` | `Function` | the name in `workflow name(...)` |
+| `cirrusDefine` | `Keyword` | `workflow`, `fn` |
+| `cirrusWorkflowName` | `Function` | the name in `workflow name(...)` and `fn name(...)` |
 | `cirrusStepKeyword`, `cirrusBranchKeyword` | `Keyword` | `step`, `branch` |
 | `cirrusLabel` | `Label` | step and branch names, `goto` targets |
 | `cirrusConditional` | `Conditional` | `if`, `else` |
@@ -97,7 +97,7 @@ vim.api.nvim_set_hl(0, "cirrusLabel", { link = "Special" })
 | `cirrusException`, `cirrusRetry`, `cirrusExcept` | `Exception` | `try`, `retry`, `except` |
 | `cirrusWordOperator` | `Operator` | `and`, `or`, `not`, `in` |
 | `cirrusOperator` | `Operator` | `+ - * / % ~/ == != < <= > >= && \|\| ! = += ..` and the rest |
-| `cirrusFunctionCall` | `Function` | `len(...)`, `http.get(...)`, subworkflow calls |
+| `cirrusFunctionCall` | `Function` | `len(...)`, `http.get(...)`, calls to your functions and workflows |
 | `cirrusBuiltinValue` | `Constant` | `http.default_retry` and the other built-in retry policies |
 | `cirrusKey` | `Identifier` | `name:` in maps and named arguments |
 | `cirrusBoolean` | `Boolean` | `true`, `false` |

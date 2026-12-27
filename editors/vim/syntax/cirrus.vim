@@ -50,7 +50,7 @@ syn keyword cirrusNull        null
 
 " Contextual keywords: only keywords where the grammar expects them, so
 " `step = 1` or `retry = 3` stay ordinary variables.
-syn match cirrusDefine /\<workflow\>\ze\s\+\h\w*\s*(/ nextgroup=cirrusWorkflowName skipwhite
+syn match cirrusDefine /\<\%(workflow\|fn\)\>\ze\s\+\h\w*\s*(/ nextgroup=cirrusWorkflowName skipwhite
 syn match cirrusStepKeyword /\<step\>\ze\s\+\h\w*\s*{/ nextgroup=cirrusLabel skipwhite
 syn match cirrusBranchKeyword /\<branch\>\ze\s*\%(\h\w*\s*\)\={/ nextgroup=cirrusLabel skipwhite
 syn match cirrusParallel /\<parallel\>\ze\s*\%([{(]\|for\>\)/

@@ -89,7 +89,7 @@ class Parser:
             self.skip_separators()
             if self.peek().kind == "eof":
                 break
-            if self.is_name("workflow") and self.is_name(n=1) and self.is_op("(", 2):
+            if self.is_name() and self.peek().value in ("workflow", "fn") and self.is_name(n=1) and self.is_op("(", 2):
                 workflows.append(self.parse_workflow())
             else:
                 statements.append(self.parse_statement())
@@ -97,9 +97,11 @@ class Parser:
         return Program(workflows, statements)
 
     def parse_workflow(self) -> Workflow:
-        start = self.next()  # 'workflow'
-        name = self.expect_name("a workflow name")
-        self.expect_op("(", "after the workflow name")
+        start = self.next()  # 'workflow' or 'fn'
+        kind = start.value
+        noun = "function" if kind == "fn" else "workflow"
+        name = self.expect_name(f"a {noun} name")
+        self.expect_op("(", f"after the {noun} name")
         params: List[Param] = []
         while not self.is_op(")"):
             p = self.expect_name("a parameter name")
@@ -113,8 +115,8 @@ class Parser:
             elif not self.is_op(")"):
                 raise CirrusError(f"expected ',' or ')' in parameter list, found {self.peek().describe()}", self.peek().pos)
         self.next()
-        body = self.parse_block("workflow body")
-        return Workflow(name.value, params, body, start.pos)
+        body = self.parse_block(f"{noun} body")
+        return Workflow(name.value, params, body, start.pos, kind, self.prev.pos)
 
     def parse_block(self, what: str = "block") -> list:
         self.skip_nl()
@@ -178,6 +180,8 @@ class Parser:
                 return self.parse_parallel()
             if t.value == "workflow" and self.is_name(n=1) and self.is_op("(", 2):
                 raise CirrusError("workflows must be declared at the top level, not inside another workflow", t.pos)
+            if t.value == "fn" and self.is_name(n=1) and self.is_op("(", 2):
+                raise CirrusError("functions must be declared at the top level, not inside a workflow or function", t.pos)
         return self.parse_simple_statement()
 
     def at_statement_end(self) -> bool:

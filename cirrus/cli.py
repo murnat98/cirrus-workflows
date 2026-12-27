@@ -55,6 +55,8 @@ def main(argv=None) -> int:
     if args.command == "check":
         if args.strict and result.warnings:
             return 1
+        for name, reason in result.subworkflow_functions.items():
+            print(f"note: function '{name}' is a subworkflow because {reason}", file=sys.stderr)
         print(f"ok: {args.file} ({len(result.data)} workflow{'s' if len(result.data) != 1 else ''}, "
               f"{len(result.warnings)} warning{'s' if len(result.warnings) != 1 else ''})", file=sys.stderr)
         return 0

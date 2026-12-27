@@ -11,7 +11,7 @@ follows an example, it is the compiler's exact output, without the `# Generated 
 
 1. [Source files](#1-source-files)
 2. [Lexical structure](#2-lexical-structure)
-3. [Programs and workflows](#3-programs-and-workflows)
+3. [Workflows and functions](#3-workflows-and-functions)
 4. [Values](#4-values)
 5. [Expressions](#5-expressions)
 6. [Function calls](#6-function-calls)
@@ -101,21 +101,23 @@ These 17 words are reserved:
 and  break  continue  else  false  for  goto  if  in  not  null  or  raise  return  true  try  while
 ```
 
-A keyword can't name a variable, parameter or workflow. It can be used as a field name (`a.in`), a map key
+A keyword can't name a variable, parameter, workflow or function. It can be used as a field name (`a.in`), a map key
 (`{if: 1}`), the name of a named argument, and a step name.
 
-These six words are **contextual keywords**. They act as keywords only in one position and are ordinary names
+These seven words are **contextual keywords**. They act as keywords only in one position and are ordinary names
 everywhere else:
 
 | Word | Is a keyword in |
 |---|---|
 | `workflow` | `workflow NAME(` at the top level of the file |
+| `fn` | `fn NAME(` at the top level of the file |
 | `step` | `step NAME {` |
 | `parallel` | `parallel` directly followed by `{`, `(` or `for` |
 | `branch` | the body of a `parallel` block |
 | `retry`, `except` | the clauses after the body of a `try` |
 
-So `step = 1` and `retry = 3` are ordinary assignments. None of the six can be used as a workflow name.
+So `step = 1` and `retry = 3` are ordinary assignments. None of the seven can be used as a workflow or function
+name.
 
 ### 2.5 Numbers
 
@@ -210,7 +212,7 @@ uses the same escapes as quoted strings; write `\${` for a literal `${` and `` \
 +  -  *  /  %  ~/  ==  !=  <  <=  >  >=  &&  ||  !  =  +=  -=  *=  /=  ..  .  ,  :  ;  (  )  [  ]  {  }
 ```
 
-## 3. Programs and workflows
+## 3. Workflows and functions
 
 ### 3.1 Workflows
 
@@ -281,6 +283,104 @@ workflow add(a, b) {
 
 A file that uses script mode can't also declare `workflow main`. A file with no statements and no `main` is an
 error.
+
+### 3.4 Functions
+
+A function holds code that several places need, without becoming a subworkflow: the compiler copies it into every
+place that calls it.
+
+```js
+fn full_name(user) {
+    return user.first + " " + user.last
+}
+
+fn fetch(path) {
+    resp = http.get("https://api.example.com" + path, auth: {type: "OIDC"})
+    return resp.body
+}
+
+workflow main(args) {
+    profile = fetch("/users/" + args.id)
+    orders = fetch("/orders")
+    return {name: full_name(profile), orders: orders}
+}
+```
+
+```yaml
+main:
+  params: [args]
+  steps:
+    - assign_11:
+        assign:
+          - path: ${"/users/" + args.id}
+    - http_get_6:
+        call: http.get
+        args:
+          url: ${"https://api.example.com" + path}
+          auth:
+            type: "OIDC"
+        result: resp
+    - assign_7:
+        assign:
+          - profile: ${resp.body}
+    - http_get_6_2:
+        call: http.get
+        args:
+          url: "https://api.example.com/orders"
+          auth:
+            type: "OIDC"
+        result: resp
+    - assign_7_2:
+        assign:
+          - orders: ${resp.body}
+    - return_13:
+        return:
+          name: ${profile.first + " " + profile.last}
+          orders: ${orders}
+```
+
+`fn NAME(PARAMETERS) { BODY }` declares a function. The rules of [section 3.1](#31-workflows) apply: functions are
+declared at the top level, share one set of names with workflows, can have parameters with constant defaults, are
+called with positional or named arguments, and return `null` when they end without `return`. `main` must be a
+workflow.
+
+**A function behaves like a workflow.** It has its own variables, so it can't read or change the caller's. Its
+arguments are evaluated once, and it gives its result back with `return`. Changing `fn` to `workflow`, or back,
+changes the YAML but not what the program does.
+
+**How a call compiles:**
+
+- **A one-expression function**, whose body is a single `return EXPRESSION` that runs no steps, is replaced by that
+  expression with the arguments in place of the parameters: `full_name(profile)` above. It is an expression
+  function ([section 6.2](#62-expression-functions-and-step-calls)), so it can be used anywhere an expression can.
+  An argument the expression uses more than once is first stored in a variable, so `uuid.generate()` still runs
+  once, unless it is a constant, a variable, or fields and indexes of them.
+- **Any other function** runs as steps: its body is copied in place of the call, like a step call
+  ([section 6.4](#64-results-and-calls-inside-expressions)).
+  - In `x = f(...)`, the function's `return` assigns `x` directly. Elsewhere it assigns a `_tmpN` variable, and a
+    call statement ignores the value.
+  - An argument that is a constant, a variable, or a list or map built from them (a list or map only if the
+    function uses it once) is put directly in place of the parameter, as `"/orders"` above. Any other argument,
+    and a variable that an enclosing parallel step shares, is assigned to the parameter's variable before the
+    body runs, in the order of the call, as `path` above.
+  - The copy's variables keep their names unless the code they are copied into already uses the name; then they
+    get `_2`, `_3` and so on. Separate copies reuse the same names, as `resp` above. Copies inside a parallel step
+    use names that nothing outside that step uses, so they never have to be `shared`.
+  - The copy's steps are named after the function's lines, `http_get_6` and then `http_get_6_2` for the second
+    copy. Its named steps and branches keep their names when those are free, and otherwise get `_2`, `_3`. A
+    `goto` in the copy jumps within the copy.
+  - A `return` that isn't the last thing the function does jumps to the step after the copy.
+- **A function becomes a subworkflow** when it can't be copied, and its calls are then `call` steps:
+  - it calls itself, directly or through other functions;
+  - it is used as a value, as in `retry(predicate: is_transient)`;
+  - it returns from inside a `for` loop or a parallel step, which Workflows can't jump out of;
+  - copying it everywhere would make the definition bigger than the 128 KB that Workflows accepts. The compiler
+    then calls the function whose copies take the most room, and repeats this until the definition fits.
+
+A function that is never called isn't emitted, but it is still checked. Problems inside a function are reported
+once, at the function, however many times it is copied.
+
+Use `workflow` when you want a subworkflow in any case, for example to keep a large definition small.
 
 ## 4. Values
 
@@ -453,7 +553,7 @@ call.
 
 **Step calls** run as their own `call` step:
 
-- workflows declared in the file
+- workflows declared in the file, and functions compiled as subworkflows
 - `http.get`, `http.post`, `http.put`, `http.patch`, `http.delete`, `http.request`
 - `sys.log`, `sys.sleep`, `sys.sleep_until`
 - `events.create_callback_endpoint`, `events.await_callback`
@@ -463,7 +563,11 @@ call.
 **Expression functions** are every other call, such as `len(x)`, `keys(m)`, `map.get(m, "k")`,
 `text.split(s, ",")`, `sys.now()` or `sys.get_env("NAME")`. They compile into the `${...}` expression.
 
-A call statement must be a step call: `len(x)` on its own line is an error, because its result would be lost.
+**Functions** declared with `fn` ([section 3.4](#34-functions)) are copied into the call: a one-expression function
+works like an expression function, and any other function runs as steps, like a step call.
+
+A call statement must be a step call or a function with steps: `len(x)` on its own line is an error, because its
+result would be lost.
 
 The compiler knows the global functions `bool`, `default`, `double`, `int`, `keys`, `len`, `string` and `type`, and
 the modules `base64`, `events`, `experimental`, `googleapis`, `hash`, `http`, `json`, `list`, `map`, `math`,
@@ -474,8 +578,8 @@ the modules `base64`, `events`, `experimental`, `googleapis`, `hash`, `http`, `j
 Arguments become the step's `args`. Named arguments keep their name. Positional arguments are matched to
 parameter names:
 
-- **Workflows in the file**: by the order of their parameters. The compiler reports unknown names, too many
-  arguments, missing required parameters and arguments given twice.
+- **Workflows and functions in the file**: by the order of their parameters. The compiler reports unknown names,
+  too many arguments, missing required parameters and arguments given twice.
 - **Built-ins**: by this table.
 
   | Function | Positional parameters |
@@ -1068,6 +1172,7 @@ main:
 ## 8. Variable scope
 
 - A workflow's parameters and the variables it assigns belong to that workflow. Other workflows can't see them.
+  The same holds for a function, even when it is copied into its caller ([section 3.4](#34-functions)).
 - A variable exists from its first assignment. `if`, `while`, `try` and `step` blocks don't create a scope.
 - **`for` loops**: the loop variables, and every variable first assigned inside the body, exist only inside the
   loop. A variable assigned before the loop can be changed inside it and keeps the new value. To collect results
@@ -1103,12 +1208,13 @@ your code. A second step from the same line gets `_2`, then `_3`.
 | `end` | `return` without a value |
 | `goto`, `break`, `continue`, `loop` | jumps that can't be attached to the previous step; `loop` is the jump back to a `while` |
 | `noop` | the placeholder in an empty block |
-| `call_NAME` | calls to workflows in the file |
+| `call_NAME` | calls to workflows in the file, and to functions compiled as subworkflows |
 | `log`, `sleep`, `await_callback`, ... | `sys.*` and `events.*` calls: the function name |
 | `jobs_insert`, `objects_get`, ... | `googleapis.*` connectors: the last two parts of the name |
 | `http_get`, `text_split`, ... | other step calls: the dotted name with `_` |
 
-A `step` block replaces the generated name with yours.
+A `step` block replaces the generated name with yours. Steps copied from a function are named after the
+function's lines ([section 3.4](#34-functions)).
 
 **Compiler variables** start with `_`:
 
@@ -1135,8 +1241,9 @@ parses back to exactly the intended data. Every file starts with a comment namin
 | branches of a `parallel` step | 2 to 10 | error |
 | parameters of `main` | at most 1 | error |
 | parameters of a subworkflow | 10 in Workflows' schema | warning |
+| size of the definition | 128 KB | calls functions instead of copying them until it fits; warns if it still doesn't |
 
-The compiler doesn't check other Workflows quotas, such as the size of the definition, the nesting depth, or
+The compiler measures the size of the YAML. It doesn't check other Workflows quotas, such as the nesting depth or
 the size of variables.
 
 ## 11. Diagnostics
@@ -1192,7 +1299,10 @@ reported.
 - `statements outside a workflow form the main workflow, but 'workflow main' is also declared`
 - `the main workflow takes at most one parameter (the execution argument)`
 - `the main workflow's parameter can't have a default value`
-- `workflow 'f' is declared more than once`, `'step' can't be used as a workflow name`
+- `workflow 'f' is declared more than once` (or `function`), `'step' can't be used as a workflow name` (or
+  function name)
+- `'main' must be a workflow, not a function`
+- `functions must be declared at the top level, not inside a workflow or function`
 - `parameter 'a' is declared twice`
 - `parameter defaults must be constants (numbers, strings, booleans, null, lists, maps)`
 
@@ -1201,11 +1311,15 @@ reported.
 - `the result of 'len(...)' is not used`: an expression function used as a statement
 - `only named functions can be called`
 - `'googleapis.storage.v1.objects.get' needs named arguments`
-- `too many arguments for 'f' (it takes 1)`, `missing argument for 'f': a`, `workflow 'f' has no parameter 'z'`,
+- `too many arguments for 'f' (it takes 1)`, `missing argument for 'f': a`, `workflow 'f' has no parameter 'z'`
+  (or `function`),
   `argument 'data' is given more than once`
-- `'http.get(...)' runs as its own step, so it can't be on the right side of 'and'/'or'`
+- `'http.get(...)' runs as its own step, so it can't be on the right side of 'and'/'or'`, and `'f(...)' runs steps,
+  so ...` for a function with steps
 - `'f(...)' runs as its own step and can't be called here`, `a map literal can't be used inside an expression here`:
   in `retry` options and parameter defaults
+- `the argument of 'f(...)' can't be evaluated here`: a one-expression function in `retry` options whose argument
+  must first be stored in a variable
 
 **Values**
 
@@ -1236,13 +1350,16 @@ reported.
 
 ### Warnings
 
-- `'x' is never assigned in workflow 'main'`: usually a typo, with a suggestion when a known name is close
+- `'x' is never assigned in workflow 'main'` (or `function 'f'`): usually a typo, with a suggestion when a known
+  name is close
 - `'x' was created inside the for loop on line 3 and doesn't exist after it` (or a parallel branch or
   `parallel for` loop)
 - `unreachable code`: statements after `return`, `raise`, `goto`, `break` or `continue` in the same block
 - `unknown function 'f'`: neither a known function nor a workflow in the file
 - `shared variable 'x' should be assigned before the parallel step`
-- `workflow 'f' has more than 10 parameters`
+- `workflow 'f' has more than 10 parameters` (also for a function compiled as a subworkflow)
+- `the compiled definition is 140 KB, but Workflows accepts at most 128 KB`: even with every repeated function
+  called instead of copied
 
 ## 12. Command-line tool
 
@@ -1259,7 +1376,7 @@ cirrus --version
 | `--json` | write JSON instead of YAML; Workflows accepts both |
 | `--no-header` | leave out the `# Generated by ...` comment |
 | `-q`, `--quiet` | don't print warnings |
-| `check FILE` | compile without writing output, and print `ok: FILE (N workflows, M warnings)` |
+| `check FILE` | compile without writing output, and print `ok: FILE (N workflows, M warnings)`, after a `note:` for each function compiled as a subworkflow, with the reason |
 | `--strict` | with `check`, fail when there are warnings |
 | `FILE` = `-` | read the program from standard input; messages name it `<stdin>` |
 
@@ -1285,6 +1402,7 @@ result.yaml()           # YAML text with the header comment; result.yaml(header=
 result.json()           # JSON text
 for w in result.warnings:
     print(w.render(source_text, "deploy.cirrus"))
+result.subworkflow_functions  # {name: reason} for functions compiled as subworkflows
 ```
 
 `CirrusError` and each warning have `message`, `hint` (or `None`) and `pos`, which has `line` and `col` (both from 1)
@@ -1296,8 +1414,9 @@ The grammar in EBNF. `NEWLINE` is a line break that the rules in [section 2.2](#
 skip. `WORD` is an identifier or a keyword.
 
 ```text
-program        = { workflow | statement } ;                      (* separated by NEWLINE or ";" *)
+program        = { workflow | function | statement } ;           (* separated by NEWLINE or ";" *)
 workflow       = "workflow" NAME "(" [ param { "," param } [ "," ] ] ")" block ;
+function       = "fn" NAME "(" [ param { "," param } [ "," ] ] ")" block ;
 param          = NAME [ "=" expression ] ;                       (* the default must be constant *)
 block          = "{" { statement } "}" ;                         (* separated by NEWLINE or ";" *)
 

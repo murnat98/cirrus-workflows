@@ -15,11 +15,11 @@ docs/reference.md in the Cirrus repository.
 
 Filetype      Files ending in `.cirrus` get 'filetype' "cirrus".
 
-Highlighting  Keywords, workflow and step names, calls, map keys, numbers,
-              strings with their escapes, template strings with `${...}`
-              holes highlighted as code, and comments. The words `workflow`,
-              `step`, `parallel`, `branch`, `retry` and `except` are
-              highlighted only where they act as keywords.
+Highlighting  Keywords, workflow, function and step names, calls, map keys,
+              numbers, strings with their escapes, template strings with
+              `${...}` holes highlighted as code, and comments. The words
+              `workflow`, `fn`, `step`, `parallel`, `branch`, `retry` and
+              `except` are highlighted only where they act as keywords.
 
 Indenting     *cirrus-indent*
               Blocks indent by 'shiftwidth'. After an open `(` or `[`
@@ -81,8 +81,8 @@ one, link it elsewhere, for example: >vim
         highlight link cirrusKey Special
 <
 Group                   Default link    Highlights ~
-cirrusDefine            Keyword         `workflow`
-cirrusWorkflowName      Function        the name after `workflow`
+cirrusDefine            Keyword         `workflow`, `fn`
+cirrusWorkflowName      Function        the name after `workflow` or `fn`
 cirrusStepKeyword       Keyword         `step`
 cirrusBranchKeyword     Keyword         `branch`
 cirrusLabel             Label           step names and `goto` targets

@@ -45,6 +45,13 @@ def test_errors_and_warnings_go_to_stderr():
     assert run("check", "-", stdin="return y\n").returncode == 0
 
 
+def test_check_notes_functions_that_stay_subworkflows():
+    r = run("check", "-", stdin="fn f(n) { return f(n) }\nfn g(x) { return x }\nreturn f(g(1))\n")
+    assert r.returncode == 0
+    assert "note: function 'f' is a subworkflow because it calls itself" in r.stderr
+    assert "'g'" not in r.stderr
+
+
 def test_missing_file():
     r = run("build", "does-not-exist.cirrus")
     assert r.returncode == 1 and "can't read" in r.stderr

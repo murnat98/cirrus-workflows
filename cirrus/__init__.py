@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
-from typing import List
+from typing import Dict, List
 
 from .compiler import Compiler
 from .errors import CirrusError, Warning_
@@ -21,6 +21,8 @@ class CompileResult:
     warnings: List[Warning_] = field(default_factory=list)
     source: str = ""
     filename: str = "<input>"
+    # Functions compiled as subworkflows instead of being copied, with the reason.
+    subworkflow_functions: Dict[str, str] = field(default_factory=dict)
 
     def yaml(self, header: bool = True) -> str:
         text = ""
@@ -38,7 +40,7 @@ def compile_source(source: str, filename: str = "<input>") -> CompileResult:
     program = parse(source)
     compiler = Compiler(program)
     data = compiler.compile()
-    return CompileResult(data, compiler.warnings, source, filename)
+    return CompileResult(data, compiler.warnings, source, filename, compiler.subworkflow_reasons)
 
 
 def compile_file(path: str) -> CompileResult:

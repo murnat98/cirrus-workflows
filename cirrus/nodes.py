@@ -220,6 +220,21 @@ class Workflow:
     params: List[Param]
     body: list
     pos: Pos
+    kind: str = "workflow"          # 'workflow', or 'fn' for a function the compiler copies into its callers
+    end: Optional[Pos] = None       # the closing brace
+
+
+@dataclass
+class FnReturn:
+    """A `return` in a function copied into its caller (made by the compiler, never parsed).
+
+    It stores the value in `target` (None when the caller ignores the result) and,
+    unless it is the last thing the function does, jumps past the copied body.
+    """
+    value: Optional[Any]
+    target: Optional[str]
+    jump: Optional[Any]             # where to continue, or None when the return is in tail position
+    pos: Pos
 
 
 @dataclass
